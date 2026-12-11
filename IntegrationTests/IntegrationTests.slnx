@@ -5,6 +5,7 @@
     <File Path="global.json" />
     <File Path="nuget.config" />
   </Folder>
+  <Project Path="EmbeddedUpstreamLib/EmbeddedUpstreamLib.csproj" />
   <Project Path="IntegrationTests/IntegrationTests.csproj" />
   <Project Path="UpstreamLib/UpstreamLib.csproj" />
   <Project Path="UpstreamReferencingTests/UpstreamReferencingTests.csproj" />
