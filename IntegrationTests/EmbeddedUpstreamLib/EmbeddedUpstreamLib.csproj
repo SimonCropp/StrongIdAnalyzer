@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>true</ImplicitUsings>
+    <WarningsAsErrors>SIA001;SIA002;SIA003</WarningsAsErrors>
+    <!-- Hides this project's attributes from UpstreamReferencingTests, which also sees
+         UpstreamLib's. Without it the two copies make every [Id] there ambiguous
+         (CS0433). -->
+    <StrongIdAnalyzer_UseEmbeddedAttribute>true</StrongIdAnalyzer_UseEmbeddedAttribute>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="StrongIdAnalyzer" />
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>UpstreamReferencingTests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

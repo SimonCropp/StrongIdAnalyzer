@@ -10,5 +10,6 @@
     <PackageReference Include="StrongIdAnalyzer" />
     <PackageReference Include="TUnit" />
     <ProjectReference Include="..\UpstreamLib\UpstreamLib.csproj" />
+    <ProjectReference Include="..\EmbeddedUpstreamLib\EmbeddedUpstreamLib.csproj" />
   </ItemGroup>
 </Project>

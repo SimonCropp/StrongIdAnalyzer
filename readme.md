@@ -1250,6 +1250,25 @@ Recognition is structural, so wrappers in a referenced assembly or NuGet package
  * Diagnostic messages render a wrapper's id the same way as an explicit one, `[Id("User")]`.
 
 
+## Keeping the attributes in their own assembly (opt-in)
+
+The generator writes `IdAttribute`, `UnionIdAttribute` and the other attributes into every project as internal types. A project that sees the internals of two such projects, such as a test project with `InternalsVisibleTo` from both, sees two copies of each, and every `[Id]` it writes fails with `CS0433`.
+
+Set this property in each project whose internals other projects see:
+
+```xml
+<PropertyGroup>
+  <StrongIdAnalyzer_UseEmbeddedAttribute>true</StrongIdAnalyzer_UseEmbeddedAttribute>
+</PropertyGroup>
+```
+
+The generator then marks every attribute `[Microsoft.CodeAnalysis.Embedded]`, which hides it from other assemblies, `InternalsVisibleTo` included. A project that sees the internals of such a project uses its own copies, so it no longer needs to skip generating them. Tags still cross: the analyzer reads an upstream's `[Id]` by name.
+
+It is off by default because a friend project that does not reference the analyzer can then no longer use an upstream's attributes. Reference the analyzer there too.
+
+With the property set, the generator also writes `Microsoft.CodeAnalysis.EmbeddedAttribute`, as Roslyn's `AddEmbeddedAttributeDefinition()` writes it, so the two merge when another generator adds Roslyn's. It skips its own when the project already declares one, as Polyfill does with `PolyUseEmbeddedAttribute`. On compilers older than Roslyn 4.14 (before the .NET 9.0.300 SDK), the generator's definition also marks itself, which those compilers need. There, a second generator that does the same in the project, such as StringSyntaxAttributeAnalyzer with its own embedded option on, fails with `CS0579`.
+
+
 ## Icon
 
 [Escher Triangle](https://thenounproject.com/icon/escher-triangle-358766/)
