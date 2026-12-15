@@ -124,6 +124,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
             {
                 ReportEmptyTag(context, attribute, "Id");
             }
+
             return;
         }
 
@@ -192,14 +193,14 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
     static void AnalyzeStringTagNamingType(SyntaxNodeAnalysisContext context)
     {
         var attribute = (AttributeSyntax) context.Node;
-        if (attribute.Name is GenericNameSyntax or QualifiedNameSyntax { Right: GenericNameSyntax } ||
-            attribute.ArgumentList is not { Arguments.Count: > 0 } arguments ||
+        if (attribute.Name is GenericNameSyntax or QualifiedNameSyntax {Right: GenericNameSyntax} ||
+            attribute.ArgumentList is not {Arguments.Count: > 0} arguments ||
             arguments.Arguments.Any(_ => _.NameEquals is not null || _.NameColon is not null))
         {
             return;
         }
 
-        if (attribute.SyntaxTree.Options is not CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp11 })
+        if (attribute.SyntaxTree.Options is not CSharpParseOptions {LanguageVersion: >= LanguageVersion.CSharp11})
         {
             return;
         }
@@ -214,7 +215,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         if (IsIdAttributeType(constructor.ContainingType, IdAttributeExtensions.IdMetadataName))
         {
             if (arguments.Arguments.Count != 1 ||
-                model.GetConstantValue(arguments.Arguments[0].Expression, cancel).Value is not string { Length: > 0 } value ||
+                model.GetConstantValue(arguments.Arguments[0].Expression, cancel).Value is not string {Length: > 0} value ||
                 !GenericTag.Compiles(model, attribute.SpanStart, value))
             {
                 return;
@@ -233,7 +234,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         var values = new List<string>(arguments.Arguments.Count);
         foreach (var argument in arguments.Arguments)
         {
-            if (model.GetConstantValue(argument.Expression, cancel).Value is not string { Length: > 0 } value ||
+            if (model.GetConstantValue(argument.Expression, cancel).Value is not string {Length: > 0} value ||
                 !GenericTag.Compiles(model, attribute.SpanStart, value))
             {
                 return;
@@ -346,7 +347,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         // a fix that breaks its sibling.
         if (symbol is IFieldSymbol &&
             symbol.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken)
-                is VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Variables.Count: > 1 } })
+                is VariableDeclaratorSyntax {Parent: VariableDeclarationSyntax {Variables.Count: > 1}})
         {
             return;
         }
@@ -630,7 +631,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         {
             foreach (var candidate in current.GetMembers(member))
             {
-                if (candidate is IPropertySymbol { IsIndexer: false } or IFieldSymbol)
+                if (candidate is IPropertySymbol {IsIndexer: false} or IFieldSymbol)
                 {
                     return true;
                 }
@@ -641,7 +642,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         {
             foreach (var candidate in iface.GetMembers(member))
             {
-                if (candidate is IPropertySymbol { IsIndexer: false })
+                if (candidate is IPropertySymbol {IsIndexer: false})
                 {
                     return true;
                 }
@@ -701,7 +702,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
                 // property carry their conventional tag (e.g. `extract.CustomerId` flowing
                 // into a `[Id("Customer")]` target). Writes INTO anon properties are
                 // separately silenced in Report — no fix site exists on the anon side.
-                if (containingType is { IsAnonymousType: true })
+                if (containingType is {IsAnonymousType: true})
                 {
                     allowIdRule = false;
                 }
@@ -754,6 +755,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
     static bool TryGetConventionName(ISymbol symbol, out string conventionName) =>
         TryGetConventionName(symbol, out conventionName, out _);
+
     const string indexAttributeMetadataName = "StrongIdIndexAttribute";
 
     // Looks up pre-resolved tags for `symbol` in the containing-assembly index, if one
@@ -826,9 +828,10 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
                 ImmutableArray<string> tags = rawValue.Length == 0
                     ? []
-                    : [..rawValue.Split(',')];
+                    : [.. rawValue.Split(',')];
                 dict[symbol] = tags;
             }
+
             return dict;
         }
 
@@ -861,6 +864,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
         return null;
     }
+
     // Widens a source tag set to include ancestor type names. For every tag that resolves
     // to one or more types in the compilation, adds the names of all base classes (up to
     // but not including System.Object) and all implemented interfaces. Tags that don't
@@ -970,12 +974,12 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
             return ImmutableArray<string>.Empty;
         }
 
-        return [..result];
+        return [.. result];
     }
 
     static void AnalyzeBinaryOperator(OperationAnalysisContext context, Config config)
     {
-        var operation = (IBinaryOperation)context.Operation;
+        var operation = (IBinaryOperation) context.Operation;
         if (operation.OperatorKind != BinaryOperatorKind.Equals &&
             operation.OperatorKind != BinaryOperatorKind.NotEquals)
         {
@@ -1071,7 +1075,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
         // Anonymous-type members can't carry [Id]; suppress for the same reason as the
         // target-side check in Report.
-        if (untaggedSymbol is IPropertySymbol { ContainingType.IsAnonymousType: true })
+        if (untaggedSymbol is IPropertySymbol {ContainingType.IsAnonymousType: true})
         {
             return;
         }
@@ -1097,7 +1101,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
     static void AnalyzeArgument(OperationAnalysisContext context, Config config)
     {
-        var argument = (IArgumentOperation)context.Operation;
+        var argument = (IArgumentOperation) context.Operation;
         var parameter = argument.Parameter;
         if (parameter is null)
         {
@@ -1108,7 +1112,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         // base it is built on. The base may be a non-generic hand-rolled `EntityId`
         // recognised under its own tag; the flow is the wrapper's internal plumbing, not
         // a seam between domains.
-        if (argument.Parent is IInvocationOperation { Syntax: ConstructorInitializerSyntax } &&
+        if (argument.Parent is IInvocationOperation {Syntax: ConstructorInitializerSyntax} &&
             config.Wrappers.TryGet(context.ContainingSymbol.ContainingType, out _))
         {
             return;
@@ -1141,7 +1145,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
     static void AnalyzeSimpleAssignment(OperationAnalysisContext context, Config config)
     {
-        var assignment = (ISimpleAssignmentOperation)context.Operation;
+        var assignment = (ISimpleAssignmentOperation) context.Operation;
         var targetSymbol = assignment.Target.GetReferencedSymbol();
         if (targetSymbol is null)
         {
@@ -1167,7 +1171,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
     static void AnalyzePropertyInitializer(OperationAnalysisContext context, Config config)
     {
-        var init = (IPropertyInitializerOperation)context.Operation;
+        var init = (IPropertyInitializerOperation) context.Operation;
         var sourceSymbol = init.Value.GetReferencedSymbol();
         var sourceInfo = GetAccessInfo(init.Value, config);
         foreach (var property in init.InitializedProperties)
@@ -1187,7 +1191,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
     static void AnalyzeFieldInitializer(OperationAnalysisContext context, Config config)
     {
-        var init = (IFieldInitializerOperation)context.Operation;
+        var init = (IFieldInitializerOperation) context.Operation;
         var sourceSymbol = init.Value.GetReferencedSymbol();
         var sourceInfo = GetAccessInfo(init.Value, config);
         foreach (var field in init.InitializedFields)
@@ -1577,7 +1581,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         {
             IAssignmentOperation assignment => ReferencesLocal(assignment.Target, local),
             IIncrementOrDecrementOperation increment => ReferencesLocal(increment.Target, local),
-            IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument =>
+            IArgumentOperation {Parameter.RefKind: RefKind.Ref or RefKind.Out} argument =>
                 ReferencesLocal(argument.Value, local),
             _ => false
         };
@@ -1908,7 +1912,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
     {
         info = IdInfo.Unknown;
 
-        if (prop.Property.ContainingType is not { IsAnonymousType: true } ||
+        if (prop.Property.ContainingType is not {IsAnonymousType: true} ||
             prop.Instance is null)
         {
             return false;
@@ -2004,7 +2008,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
         var sourceSyntax = reference.GetSyntax() switch
         {
-            VariableDeclaratorSyntax { Initializer.Value: { } initializer } => initializer,
+            VariableDeclaratorSyntax {Initializer.Value: { } initializer} => initializer,
             ForEachStatementSyntax forEach => forEach.Expression,
             _ => null
         };
@@ -2323,7 +2327,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            if (level is IPropertySymbol { IsIndexer: true })
+            if (level is IPropertySymbol {IsIndexer: true})
             {
                 continue;
             }
@@ -2825,7 +2829,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
             if (attribute.IsNamed(IdAttributeExtensions.IdMetadataName))
             {
                 if (attribute.ConstructorArguments.Length > 0 &&
-                    attribute.ConstructorArguments[0].Value is string { Length: > 0 } s &&
+                    attribute.ConstructorArguments[0].Value is string {Length: > 0} s &&
                     seen.Add(s))
                 {
                     tags.Add(s);
@@ -3005,8 +3009,8 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
     // it to the enclosing parameter: `[Id]` then describes the whole tuple and the
     // diagnostic survives, while a rename silently rewrites the element.
     static bool HasNoEditableDeclaration(ISymbol symbol) =>
-        symbol is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.LambdaMethod } } or
-            IFieldSymbol { ContainingType.IsTupleType: true };
+        symbol is IParameterSymbol {ContainingSymbol: IMethodSymbol {MethodKind: MethodKind.LambdaMethod}} or
+            IFieldSymbol {ContainingType.IsTupleType: true};
 
     static void Report(
         OperationAnalysisContext context,
@@ -3023,7 +3027,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         // initializer's synthesized assignment, and any other write where the target lives
         // on an anonymous type). Reads from anon properties still carry their convention
         // tag — see TryGetConventionName.
-        if (targetSymbol is IPropertySymbol { ContainingType.IsAnonymousType: true })
+        if (targetSymbol is IPropertySymbol {ContainingType.IsAnonymousType: true})
         {
             return;
         }

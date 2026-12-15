@@ -8,6 +8,7 @@
 // a tag is, while this type only owns when it runs and who shares the result. The same
 // goes for `wrappers` and `externalIds`: both are constructed before this struct because
 // the known-tags computation needs them too.
+
 readonly struct Config(
     Suppression suppression,
     bool inferSuffixTags,
