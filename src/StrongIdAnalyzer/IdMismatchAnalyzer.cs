@@ -986,10 +986,24 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        // Nothing below reports when either side is Unknown, so the second side is only
+        // resolved when the first could still matter. The right goes first: `x == null`,
+        // `count == 0` and other comparisons with a literal put it there, and a literal
+        // is Unknown without walking anything.
+        var rightInfo = GetAccessInfo(operation.RightOperand, config);
+        if (rightInfo.State == IdState.Unknown)
+        {
+            return;
+        }
+
+        var leftInfo = GetAccessInfo(operation.LeftOperand, config);
+        if (leftInfo.State == IdState.Unknown)
+        {
+            return;
+        }
+
         var leftSymbol = operation.LeftOperand.GetReferencedSymbol();
         var rightSymbol = operation.RightOperand.GetReferencedSymbol();
-        var leftInfo = GetAccessInfo(operation.LeftOperand, config);
-        var rightInfo = GetAccessInfo(operation.RightOperand, config);
 
         // Two wrappers compared as wrappers: C# already resolved the operator against
         // the same wrapper type, so only explicit tags could disagree.
@@ -1119,6 +1133,11 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         }
 
         var targetInfo = GetIdWithInheritance(parameter, config);
+        if (IsInertTarget(parameter, targetInfo, config))
+        {
+            return;
+        }
+
         var sourceSymbol = argument.Value.GetReferencedSymbol();
         var sourceInfo = GetAccessInfo(argument.Value, config);
         if (sourceInfo.State != IdState.Present &&
@@ -1156,6 +1175,11 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         // receiver context just like a read would, so assignments use the same multi-tag
         // view on both sides.
         var targetInfo = GetAccessInfo(assignment.Target, config);
+        if (IsInertTarget(targetSymbol, targetInfo, config))
+        {
+            return;
+        }
+
         var sourceSymbol = assignment.Value.GetReferencedSymbol();
         var sourceInfo = GetAccessInfo(assignment.Value, config);
         Report(
@@ -1480,14 +1504,6 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
-        // The initializer only describes the local for as long as nothing else writes
-        // to it. `var id = order.CustomerId; id = product.Id;` must not keep reporting
-        // the first assignment's tag for every later read.
-        if (IsReassigned(localRef, config))
-        {
-            return false;
-        }
-
         var semanticModel = localRef.SemanticModel;
         if (semanticModel is null)
         {
@@ -1506,8 +1522,13 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
+        // The initializer only describes the local for as long as nothing else writes
+        // to it. `var id = order.CustomerId; id = product.Id;` must not keep reporting
+        // the first assignment's tag for every later read. Asked only once the
+        // initializer has a tag to pass on, since an untagged one is discarded anyway.
         var resolved = GetAccessInfo(initializerOp, config);
-        if (resolved.State != IdState.Present)
+        if (resolved.State != IdState.Present ||
+            IsReassigned(localRef, config))
         {
             return false;
         }
@@ -1553,71 +1574,64 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
     // True when anything other than the declarator's own initializer writes to the
     // local: an assignment (simple, compound, deconstruction), an increment, or a
-    // `ref` / `out` argument. Scanned once per local and cached for the compilation.
+    // `ref` / `out` argument.
+    //
+    // The member body is walked once for every local it writes, and the set is kept for
+    // the compilation. Walking it once per local cost a scan of the whole body for each
+    // local read, which made analysis quadratic in the length of a method.
     static bool IsReassigned(ILocalReferenceOperation localRef, Config config)
     {
-        var local = localRef.Local;
-        if (config.ReassignedLocals.TryGetValue(local, out var cached))
-        {
-            return cached;
-        }
-
         IOperation root = localRef;
         while (root.Parent is { } parent)
         {
             root = parent;
         }
 
-        var reassigned = ContainsWriteTo(root, local);
-        config.ReassignedLocals.TryAdd(local, reassigned);
-        return reassigned;
+        // Keyed by syntax: an operation reached through SemanticModel.GetOperation and one
+        // the driver handed to an action can belong to different instances of the same tree.
+        if (!config.WrittenLocals.TryGetValue(root.Syntax, out var written))
+        {
+            written = new(SymbolEqualityComparer.Default);
+            CollectWrittenLocals(root, written);
+            config.WrittenLocals.TryAdd(root.Syntax, written);
+        }
+
+        return written.Contains(localRef.Local);
     }
 
-    static bool ContainsWriteTo(IOperation operation, ILocalSymbol local)
+    static void CollectWrittenLocals(IOperation operation, HashSet<ILocalSymbol> written)
     {
         // IAssignmentOperation covers simple, compound and deconstruction assignment —
         // a deconstruction target is a tuple, so the whole target subtree is searched.
-        var written = operation switch
+        var target = operation switch
         {
-            IAssignmentOperation assignment => ReferencesLocal(assignment.Target, local),
-            IIncrementOrDecrementOperation increment => ReferencesLocal(increment.Target, local),
-            IArgumentOperation {Parameter.RefKind: RefKind.Ref or RefKind.Out} argument =>
-                ReferencesLocal(argument.Value, local),
-            _ => false
+            IAssignmentOperation assignment => assignment.Target,
+            IIncrementOrDecrementOperation increment => increment.Target,
+            IArgumentOperation {Parameter.RefKind: RefKind.Ref or RefKind.Out} argument => argument.Value,
+            _ => null
         };
-        if (written)
+        if (target is not null)
         {
-            return true;
+            AddReferencedLocals(target, written);
         }
 
         foreach (var child in operation.ChildOperations)
         {
-            if (ContainsWriteTo(child, local))
-            {
-                return true;
-            }
+            CollectWrittenLocals(child, written);
         }
-
-        return false;
     }
 
-    static bool ReferencesLocal(IOperation operation, ILocalSymbol local)
+    static void AddReferencedLocals(IOperation operation, HashSet<ILocalSymbol> written)
     {
-        if (operation is ILocalReferenceOperation reference &&
-            SymbolEqualityComparer.Default.Equals(reference.Local, local))
+        if (operation is ILocalReferenceOperation reference)
         {
-            return true;
+            written.Add(reference.Local);
         }
 
         foreach (var child in operation.ChildOperations)
         {
-            if (ReferencesLocal(child, local))
-            {
-                return true;
-            }
+            AddReferencedLocals(child, written);
         }
-
-        return false;
     }
 
     static bool TryResolveLinqElementReturn(
@@ -2114,12 +2128,54 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         return null;
     }
 
+    // GetReturnInfo, GetMemberAccessInfo and GetIdWithInheritance depend only on their
+    // arguments and the Config, and every call site resolves the same few symbols over and
+    // over — `list.Add`, `customer.Id`, an ILogger method. Each one walks the override
+    // chain and every interface of the containing type, so the answers are kept for the
+    // compilation. A race computes one twice and keeps the first; both are the same.
+    static IdInfo GetReturnInfo(IMethodSymbol method, Config config)
+    {
+        if (config.ReturnInfos.TryGetValue(method, out var cached))
+        {
+            return cached;
+        }
+
+        var info = ComputeReturnInfo(method, config);
+        config.ReturnInfos.TryAdd(method, info);
+        return info;
+    }
+
+    static IdInfo GetMemberAccessInfo(ISymbol member, ITypeSymbol? receiverType, Config config)
+    {
+        var key = (member, receiverType);
+        if (config.MemberAccessInfos.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        var info = ComputeMemberAccessInfo(member, receiverType, config);
+        config.MemberAccessInfos.TryAdd(key, info);
+        return info;
+    }
+
+    static IdInfo GetIdWithInheritance(ISymbol symbol, Config config)
+    {
+        if (config.SymbolInfos.TryGetValue(symbol, out var cached))
+        {
+            return cached;
+        }
+
+        var info = ComputeIdWithInheritance(symbol, config);
+        config.SymbolInfos.TryAdd(symbol, info);
+        return info;
+    }
+
     // Resolve tags on a method's return value. `[return: Id("Order")]` / `[return: UnionId(...)]`
     // on the method itself, or on any method it overrides / interface member it implements.
     // No naming convention — method names aren't a reliable tag source. Absence of an
     // attribute produces Unknown (not NotPresent) so untagged invocations like
     // `Guid.NewGuid()` stay silent — same policy as local variables and literals.
-    static IdInfo GetReturnInfo(IMethodSymbol method, Config config)
+    static IdInfo ComputeReturnInfo(IMethodSymbol method, Config config)
     {
         if (TryGetFromIndex(method, config, out var indexed))
         {
@@ -2195,7 +2251,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    static IdInfo GetMemberAccessInfo(ISymbol member, ITypeSymbol? receiverType, Config config)
+    static IdInfo ComputeMemberAccessInfo(ISymbol member, ITypeSymbol? receiverType, Config config)
     {
         // An [assembly: ExternalId] mapping is the consumer overriding what it cannot
         // edit, so it beats the library's own index, attributes and conventions alike.
@@ -2444,7 +2500,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
     //      Unknown so no fix site ever lands inside the wrapper.
     //   4. Naming convention (user-declared properties/fields/parameters only).
     //   5. NotPresent.
-    static IdInfo GetIdWithInheritance(ISymbol symbol, Config config)
+    static IdInfo ComputeIdWithInheritance(ISymbol symbol, Config config)
     {
         if (config.ExternalIds.TryGetSymbolTags(symbol, receiverType: null, out var external))
         {
@@ -2821,18 +2877,19 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         // Id and UnionId on the same declaration are rare but legal (different attribute
         // classes). If they coexist the tags union, which is consistent with the rest of
         // the analyzer treating Id-family attrs as a single set.
-        var tags = ImmutableArray.CreateBuilder<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        //
+        // Most declarations carry no Id-family attribute, so nothing is allocated until
+        // one turns up.
+        ImmutableArray<string>.Builder? tags = null;
 
         foreach (var attribute in attributes)
         {
             if (attribute.IsNamed(IdAttributeExtensions.IdMetadataName))
             {
                 if (attribute.ConstructorArguments.Length > 0 &&
-                    attribute.ConstructorArguments[0].Value is string {Length: > 0} s &&
-                    seen.Add(s))
+                    attribute.ConstructorArguments[0].Value is string {Length: > 0} s)
                 {
-                    tags.Add(s);
+                    AddTag(ref tags, s);
                 }
 
                 continue;
@@ -2840,11 +2897,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
             if (attribute.TryGetGenericIdTag(out var genericTag))
             {
-                if (seen.Add(genericTag))
-                {
-                    tags.Add(genericTag);
-                }
-
+                AddTag(ref tags, genericTag);
                 continue;
             }
 
@@ -2852,10 +2905,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
             {
                 foreach (var option in attribute.ExtractUnionOptions())
                 {
-                    if (seen.Add(option))
-                    {
-                        tags.Add(option);
-                    }
+                    AddTag(ref tags, option);
                 }
 
                 continue;
@@ -2865,20 +2915,27 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
             {
                 foreach (var option in genericUnionTags)
                 {
-                    if (seen.Add(option))
-                    {
-                        tags.Add(option);
-                    }
+                    AddTag(ref tags, option);
                 }
             }
         }
 
-        if (tags.Count == 0)
+        if (tags is null)
         {
             return IdInfo.NotPresent;
         }
 
         return IdInfo.PresentExplicit(tags.ToImmutable());
+    }
+
+    // A declaration's tags number a handful at most, so a linear check stands in for a set.
+    static void AddTag(ref ImmutableArray<string>.Builder? tags, string tag)
+    {
+        tags ??= ImmutableArray.CreateBuilder<string>();
+        if (!tags.Contains(tag))
+        {
+            tags.Add(tag);
+        }
     }
 
     // A wrapper-typed member, a wrapper's value member or a wrapper's constructor /
@@ -3022,18 +3079,8 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         IdInfo target,
         Config config)
     {
-        // Anonymous-type properties can't carry [Id], so any diagnostic against one as a
-        // target has no fix site (covers SIA001/SIA002/SIA003 from a `new { X = expr }`
-        // initializer's synthesized assignment, and any other write where the target lives
-        // on an anonymous type). Reads from anon properties still carry their convention
-        // tag — see TryGetConventionName.
-        if (targetSymbol is IPropertySymbol {ContainingType.IsAnonymousType: true})
-        {
-            return;
-        }
-
         if (source.State == IdState.Unknown ||
-            target.State == IdState.Unknown)
+            IsInertTarget(targetSymbol, target, config))
         {
             return;
         }
@@ -3145,39 +3192,51 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            // Don't fire SIA003 when the target is declared in referenced metadata (BCL,
-            // third-party libraries). Library authors can't apply [Id], and boundary APIs
-            // like Equals(Guid), CompareTo, Dictionary<Guid,T>.this[Guid] would otherwise
-            // produce constant noise when passing any tagged value to them.
-            if (targetSymbol.DeclaringSyntaxReferences.IsEmpty)
-            {
-                return;
-            }
-
-            if (HasNoEditableDeclaration(targetSymbol))
-            {
-                return;
-            }
-
-            if (config.Suppression.IsSuppressed(targetSymbol))
-            {
-                return;
-            }
-
-            // Skip when the target's declared type can't meaningfully carry a tag —
-            // `object` parameters/props (logging, serialization) and any shape still
-            // holding an open type parameter (`T`, `List<T>`, `TestEntity<T>`, `T[]`).
-            // Adding [Id] to these wouldn't express intent, and the common case
-            // (passing a tagged id into an ILogger-like helper or a generic wrapper)
-            // would otherwise produce constant noise.
-            if (IsBoundaryTarget(targetSymbol))
-            {
-                return;
-            }
-
             // Fix site is the target symbol's declaration (add Id matching source).
+            // IsInertTarget has already turned away the targets that cannot take one.
             Rules.ReportDropped(context, location, sourceSymbol, source, targetSymbol);
         }
+    }
+
+    // True when no flow into this target can be reported, whatever the source turns out
+    // to be. Report starts with it, and the flow actions ask it before resolving the
+    // source, so the receiver walk, a local's initializer or a call's declared return are
+    // only resolved when a diagnostic could come of them. An untagged target can only take
+    // SIA003, and most arguments go to BCL parameters, which cannot.
+    static bool IsInertTarget(ISymbol targetSymbol, IdInfo target, Config config)
+    {
+        // Anonymous-type properties can't carry [Id], so any diagnostic against one as a
+        // target has no fix site (covers SIA001/SIA002/SIA003 from a `new { X = expr }`
+        // initializer's synthesized assignment, and any other write where the target lives
+        // on an anonymous type). Reads from anon properties still carry their convention
+        // tag — see TryGetConventionName.
+        if (targetSymbol is IPropertySymbol {ContainingType.IsAnonymousType: true} ||
+            target.State == IdState.Unknown)
+        {
+            return true;
+        }
+
+        if (target.State != IdState.NotPresent)
+        {
+            return false;
+        }
+
+        // The rest only gate SIA003, the one rule an untagged target can raise.
+        //
+        // Don't fire when the target is declared in referenced metadata (BCL, third-party
+        // libraries). Library authors can't apply [Id], and boundary APIs like
+        // Equals(Guid), CompareTo, Dictionary<Guid,T>.this[Guid] would otherwise produce
+        // constant noise when passing any tagged value to them.
+        //
+        // Nor when the target's declared type can't meaningfully carry a tag — `object`
+        // parameters/props (logging, serialization) and any shape still holding an open
+        // type parameter (`T`, `List<T>`, `TestEntity<T>`, `T[]`). Adding [Id] to these
+        // wouldn't express intent, and the common case (passing a tagged id into an
+        // ILogger-like helper or a generic wrapper) would otherwise produce constant noise.
+        return targetSymbol.DeclaringSyntaxReferences.IsEmpty ||
+               HasNoEditableDeclaration(targetSymbol) ||
+               config.Suppression.IsSuppressed(targetSymbol) ||
+               IsBoundaryTarget(targetSymbol);
     }
 
     static string? TargetConventionName(ISymbol target) =>
