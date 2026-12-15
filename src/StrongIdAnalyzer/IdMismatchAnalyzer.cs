@@ -2729,6 +2729,13 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
                     break;
                 case INamespaceSymbol child:
+                    // A namespace suppressed throughout holds nothing to yield, and with
+                    // the default patterns that is most of the framework: skip it unopened.
+                    if (suppression.SuppressesAllUnder(child))
+                    {
+                        break;
+                    }
+
                     foreach (var t in EnumerateAccessibleTypes(child, suppression))
                     {
                         yield return t;
