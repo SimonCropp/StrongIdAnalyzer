@@ -2,6 +2,7 @@
 // emitted from C# 11, and the name has to bind to exactly one non-generic, non-static
 // type there (CS0104 / CS0305 / CS0718 otherwise). Shared by SIA009 and the Fix clauses
 // of SIA001–SIA003 and SIA006, and mirrored by the fixer's ShouldUseGenericAsync.
+
 static class GenericTag
 {
     public static bool Compiles(Compilation compilation, ISymbol? site, string tag)
@@ -38,7 +39,7 @@ static class GenericTag
 
     public static bool Compiles(SemanticModel model, int position, string tag)
     {
-        if (model.SyntaxTree.Options is not CSharpParseOptions { LanguageVersion: >= LanguageVersion.CSharp11 } ||
+        if (model.SyntaxTree.Options is not CSharpParseOptions {LanguageVersion: >= LanguageVersion.CSharp11} ||
             !SyntaxFacts.IsValidIdentifier(tag))
         {
             return false;
@@ -60,6 +61,6 @@ static class GenericTag
             only = named;
         }
 
-        return only is { Arity: 0, IsStatic: false, TypeKind: not TypeKind.Error };
+        return only is {Arity: 0, IsStatic: false, TypeKind: not TypeKind.Error};
     }
 }

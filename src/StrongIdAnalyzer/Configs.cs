@@ -5,6 +5,7 @@
 // .editorconfig does not cover gets the defaults without affecting any other tree.
 //
 // ExternalIds is option-independent and shared by every Config.
+
 sealed class Configs(
     AnalyzerConfigOptionsProvider options,
     Compilation compilation,
@@ -27,12 +28,12 @@ sealed class Configs(
         For(symbol.Locations.FirstOrDefault()?.SourceTree);
 
     (string?, string?, string?, string?) Read(SyntaxTree? tree) =>
-        (
-            ConfigOptions.Get(options, tree, Suppression.NamespacesKey),
-            ConfigOptions.Get(options, tree, Suppression.AssembliesKey),
-            ConfigOptions.Get(options, tree, SuffixInference.OptionKey),
-            ConfigOptions.Get(options, tree, WrapperTypes.OptionKey)
-        );
+    (
+        ConfigOptions.Get(options, tree, Suppression.NamespacesKey),
+        ConfigOptions.Get(options, tree, Suppression.AssembliesKey),
+        ConfigOptions.Get(options, tree, SuffixInference.OptionKey),
+        ConfigOptions.Get(options, tree, WrapperTypes.OptionKey)
+    );
 
     Config ForValues((string? Namespaces, string? Assemblies, string? Suffix, string? Wrappers) values) =>
         perValues.GetOrAdd(values, Create);

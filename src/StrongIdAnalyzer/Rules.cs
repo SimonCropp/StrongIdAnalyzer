@@ -9,6 +9,7 @@
 //
 // Each rule reports from exactly one Roslyn context type, so the methods are typed to
 // that context (the three context types share no common interface).
+
 static class Rules
 {
     public const string ValueKey = "IdValue";
@@ -307,7 +308,7 @@ static class Rules
     {
         var node = location.SourceTree?.GetRoot().FindNode(location.SourceSpan);
         if (node?.FirstAncestorOrSelf<AttributeSyntax>()?.Name
-            is GenericNameSyntax or QualifiedNameSyntax { Right: GenericNameSyntax })
+            is GenericNameSyntax or QualifiedNameSyntax {Right: GenericNameSyntax})
         {
             return $"[Id<{value}>]";
         }
