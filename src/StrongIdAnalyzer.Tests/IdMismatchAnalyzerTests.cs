@@ -6262,6 +6262,85 @@ public class IdMismatchAnalyzerTests
         await Assert.That(diagnostics).IsEmpty();
     }
 
+    // Writes are collected once per method body. Writing one local must not cost another
+    // local in the same body the tag its own initializer gave it.
+    [Test]
+    public async Task ReassignedLocal_DoesNotUntagAnotherLocalInTheSameMethod()
+    {
+        var source =
+            """
+            using System;
+
+            public class Order
+            {
+                [Id("Customer")]
+                public Guid Key { get; set; }
+            }
+
+            public class Product
+            {
+                public Guid Id { get; set; }
+            }
+
+            public class Holder
+            {
+                public void Use(Order order, Product product)
+                {
+                    var first = order.Key;
+                    var second = order.Key;
+                    second = product.Id;
+                    UseProduct(first);
+                    UseProduct(second);
+                }
+
+                static void UseProduct([Id("Product")] Guid value) { }
+            }
+            """;
+
+        var diagnostics = await GetDiagnostics(source);
+
+        await Assert.That(diagnostics.Length).IsEqualTo(1);
+        await Assert.That(diagnostics[0].Id).IsEqualTo("SIA001");
+        await Assert.That(diagnostics[0].Location.GetLineSpan().StartLinePosition.Line).IsEqualTo(20);
+    }
+
+    [Test]
+    public async Task LocalWrittenInsideALambda_DoesNotKeepInitializerTag()
+    {
+        var source =
+            """
+            using System;
+
+            public class Order
+            {
+                [Id("Customer")]
+                public Guid Key { get; set; }
+            }
+
+            public class Product
+            {
+                public Guid Id { get; set; }
+            }
+
+            public class Holder
+            {
+                public void Use(Order order, Product product)
+                {
+                    var id = order.Key;
+                    Action reset = () => id = product.Id;
+                    reset();
+                    UseProduct(id);
+                }
+
+                static void UseProduct([Id("Product")] Guid value) { }
+            }
+            """;
+
+        var diagnostics = await GetDiagnostics(source);
+
+        await Assert.That(diagnostics).IsEmpty();
+    }
+
     // A setter's `value` is the property's value. Read as a bare parameter it had no
     // attribute, no convention tag and no declaration, so it was treated like metadata and
     // every flow out of a setter went unchecked. The C# 14 `field` half of the same fix is

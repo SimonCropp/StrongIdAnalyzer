@@ -8,11 +8,13 @@
 // a tag is, while this type only owns when it runs and who shares the result. The same
 // goes for `wrappers` and `externalIds`: both are constructed before this struct because
 // the known-tags computation needs them too.
+
 readonly struct Config(
     Suppression suppression,
     bool inferSuffixTags,
     WrapperTypes wrappers,
     ExternalIds externalIds,
+    GenericTag genericTag,
     Compilation compilation,
     Lazy<TagIndex> knownTags)
 {
@@ -23,6 +25,10 @@ readonly struct Config(
     // `[assembly: ExternalId(...)]` mappings for members the user does not own. Consulted
     // before every other source of tags; empty for most compilations.
     public ExternalIds ExternalIds { get; } = externalIds;
+
+    // Whether `[Id<X>]` would compile at a position, which decides how a message renders a
+    // tag. One for the compilation, with its answers kept, since every Config asks the same.
+    public GenericTag GenericTag { get; } = genericTag;
 
     // Opt-in wrapper-type recognition (`strongidanalyzer.infer_wrapper_ids`) with its
     // per-type cache. Disabled instances answer false to everything.
@@ -52,11 +58,25 @@ readonly struct Config(
     public ConcurrentDictionary<IAssemblySymbol, Dictionary<ISymbol, ImmutableArray<string>>?> IndexCache { get; } =
         new(SymbolEqualityComparer.Default);
 
-    // Local → "is written somewhere other than its declarator's initializer". Decides
-    // whether the initializer still describes the local at a later read; scanning the
-    // containing operation tree is linear in the method body, so the verdict is kept.
-    public ConcurrentDictionary<ILocalSymbol, bool> ReassignedLocals { get; } =
+    // Resolved tags per symbol, kept for the compilation: what a declaration carries
+    // (GetIdWithInheritance), what a call returns (GetReturnInfo), and what a member read
+    // through a given static receiver type carries (GetMemberAccessInfo). Each is a walk of
+    // override chains and interfaces that the same symbols would otherwise repeat at every
+    // call site.
+    public ConcurrentDictionary<ISymbol, IdInfo> SymbolInfos { get; } =
         new(SymbolEqualityComparer.Default);
+
+    public ConcurrentDictionary<IMethodSymbol, IdInfo> ReturnInfos { get; } =
+        new(SymbolEqualityComparer.Default);
+
+    public ConcurrentDictionary<(ISymbol Member, ITypeSymbol? Receiver), IdInfo> MemberAccessInfos { get; } =
+        new(MemberReceiverComparer.Instance);
+
+    // Member body (the syntax of its root operation) → every local written somewhere other
+    // than its declarator's initializer. Decides whether the initializer still describes
+    // a local at a later read. Built in one walk of the body, so a method with many locals
+    // pays for that walk once rather than once per local.
+    public ConcurrentDictionary<SyntaxNode, HashSet<ILocalSymbol>> WrittenLocals { get; } = new();
 
     // Foreach loop variable → element tags, populated by the loop analysis action and
     // consulted in GetAccessInfo for ILocalReferenceOperation. Separate from the
@@ -64,4 +84,24 @@ readonly struct Config(
     // so the tag is inferred from the collection being iterated.
     public ConcurrentDictionary<ILocalSymbol, ImmutableArray<string>> LocalBindings { get; } =
         new(SymbolEqualityComparer.Default);
+
+    sealed class MemberReceiverComparer : IEqualityComparer<(ISymbol Member, ITypeSymbol? Receiver)>
+    {
+        public static MemberReceiverComparer Instance { get; } = new();
+
+        public bool Equals((ISymbol Member, ITypeSymbol? Receiver) x, (ISymbol Member, ITypeSymbol? Receiver) y) =>
+            SymbolEqualityComparer.Default.Equals(x.Member, y.Member) &&
+            SymbolEqualityComparer.Default.Equals(x.Receiver, y.Receiver);
+
+        public int GetHashCode((ISymbol Member, ITypeSymbol? Receiver) key)
+        {
+            var hash = SymbolEqualityComparer.Default.GetHashCode(key.Member);
+            if (key.Receiver is null)
+            {
+                return hash;
+            }
+
+            return unchecked(hash * 31 + SymbolEqualityComparer.Default.GetHashCode(key.Receiver));
+        }
+    }
 }

@@ -25,6 +25,36 @@ public class MessageTests
         await Assert.That(diagnostic.GetMessage()).Contains("""Fix: add [Id("Tenant")] to property 'Sample.Raw'""");
     }
 
+    // One message asks about a tag in two places: `Bin` is nested in Inventory, so the
+    // call there shows [Id<Bin>], while the Fix clause, written at Holder's parameter,
+    // falls back to the string form. Both answers come from the same report, one after the
+    // other, so an answer kept for the wrong scope shows up here.
+    [Test]
+    public async Task SIA001_TypeInScopeOnlyAtTheCall_FixUsesStringForm()
+    {
+        var source =
+            """
+            using System;
+            public class Inventory
+            {
+                public class Bin;
+                [Id<Bin>]
+                public Guid Current { get; set; }
+                public void Move() => Holder.Take(Current);
+            }
+            public class Holder
+            {
+                public static void Take([Id("Tenant")] Guid id) { }
+            }
+            """;
+
+        var diagnostic = await Single(source, "SIA001");
+
+        await Assert.That(diagnostic.GetMessage())
+            .IsEqualTo(
+            "property 'Inventory.Current' is [Id<Bin>] and flows to parameter 'id' of 'Holder.Take', which is [Id(\"Tenant\")]. Fix: apply [Id(\"Bin\")] to parameter 'id' of 'Holder.Take' (line 11), or pass a value tagged [Id(\"Tenant\")].");
+    }
+
     [Test]
     public async Task SIA001_Argument()
     {

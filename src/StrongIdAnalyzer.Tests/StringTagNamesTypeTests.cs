@@ -159,6 +159,44 @@ public class StringTagNamesTypeTests
         await Assert.That(await GetDiagnostics(source)).IsEmpty();
     }
 
+    // Whether a tag names a type depends on the scope, not the file or the type: `Bin` is
+    // the nested type inside Inventory and names nothing in Holder, and the method's type
+    // parameter `Warehouse` hides the top-level type for that method's parameters while the
+    // property beside it still sees the type.
+    [Test]
+    public async Task SameTagInDifferentScopes_AnsweredPerScope()
+    {
+        var source =
+            """
+            using System;
+
+            public class Inventory
+            {
+                public class Bin;
+
+                [Id("Bin")]
+                public Guid Current { get; set; }
+            }
+
+            public class Warehouse;
+
+            public class Holder
+            {
+                [Id("Bin")]
+                public Guid Slot { get; set; }
+
+                [Id("Warehouse")]
+                public Guid Owner { get; set; }
+
+                public void Take<Warehouse>([Id("Warehouse")] Guid id) { }
+            }
+            """;
+
+        var diagnostics = await GetDiagnostics(source);
+
+        await Assert.That(diagnostics.Select(_ => _.Location.GetLineSpan().StartLinePosition.Line + 1)).IsEquivalentTo([7, 18]);
+    }
+
     // The generic attribute is only emitted from C# 11, so there is nothing to move to.
     [Test]
     public async Task BeforeCSharp11_NoDiagnostic()

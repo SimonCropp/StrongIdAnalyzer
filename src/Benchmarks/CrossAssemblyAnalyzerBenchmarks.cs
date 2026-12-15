@@ -18,7 +18,7 @@ public class CrossAssemblyAnalyzerBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var tpaReferences = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+        var tpaReferences = ((string) AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator)
             .Where(_ => _.Length > 0)
             .Select(MetadataReference (_) => MetadataReference.CreateFromFile(_))
@@ -56,11 +56,26 @@ public class CrossAssemblyAnalyzerBenchmarks
         analyzers = [new IdMismatchAnalyzer()];
     }
 
+    // In process (--inProcess, since out-of-process restore fails on the Roslyn pin) every
+    // case shares one heap. Without a full collection between cases, the garbage from
+    // CompileOnly's clones made the Analyze case after it run 4-8x slower than on its own
+    // (67 ms against 6.4 ms at 10 call sites), with no Gen0 collections at all.
+    [GlobalCleanup]
+    public void Cleanup()
+    {
+        compilation = null!;
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+    }
+
     // Baseline: compiler work with no analyzer attached. Subtracting from Analyze
-    // shows the marginal cost the analyzer itself adds.
+    // shows the marginal cost the analyzer itself adds. A clone, because a compilation
+    // keeps its diagnostics after the first call, so every later iteration measured a
+    // lookup. WithAnalyzers binds a fresh copy too, so the two do the same compiler work.
     [Benchmark(Baseline = true)]
     public int CompileOnly() =>
-        compilation.GetDiagnostics().Length;
+        compilation.Clone().GetDiagnostics().Length;
 
     [Benchmark]
     public int Analyze() =>
