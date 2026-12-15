@@ -9,6 +9,7 @@
 // prefix match. Namespace patterns match the symbol's containing-namespace chain; assembly
 // patterns match the containing assembly's simple name split on `.`, so `Microsoft.Graph*`
 // covers `Microsoft.Graph` and `Microsoft.Graph.Core` without covering `Microsoft.Graphics`.
+
 sealed class Suppression(ImmutableArray<NamePattern> namespaces, ImmutableArray<NamePattern> assemblies)
 {
     public const string NamespacesKey = "strongidanalyzer.suppressed_namespaces";
@@ -18,10 +19,10 @@ sealed class Suppression(ImmutableArray<NamePattern> namespaces, ImmutableArray<
     // when a tagged id flows into BCL / framework APIs (e.g. logging, serialization,
     // dependency injection, Entity Framework). Users can override via .editorconfig.
     static ImmutableArray<NamePattern> defaultNamespaces =
-        [
-            new(["System"], true),
-            new(["Microsoft"], true)
-        ];
+    [
+        new(["System"], true),
+        new(["Microsoft"], true)
+    ];
 
     static Suppression @default = new(defaultNamespaces, []);
 
@@ -68,7 +69,7 @@ sealed class Suppression(ImmutableArray<NamePattern> namespaces, ImmutableArray<
 
             ImmutableArray<string> segments = prefix.Length == 0
                 ? []
-                : [..prefix.Split('.')];
+                : [.. prefix.Split('.')];
             builder.Add(new(segments, isWildcard));
         }
 
@@ -95,7 +96,7 @@ sealed class Suppression(ImmutableArray<NamePattern> namespaces, ImmutableArray<
         }
 
         var depth = 0;
-        for (var walker = ns; walker is { IsGlobalNamespace: false }; walker = walker.ContainingNamespace)
+        for (var walker = ns; walker is {IsGlobalNamespace: false}; walker = walker.ContainingNamespace)
         {
             depth++;
         }
