@@ -4,12 +4,13 @@
 // tags, type-name map, wrapper recognition) are shared as before. A tree the project's
 // .editorconfig does not cover gets the defaults without affecting any other tree.
 //
-// ExternalIds is option-independent and shared by every Config.
+// ExternalIds and GenericTag are option-independent and shared by every Config.
 
 sealed class Configs(
     AnalyzerConfigOptionsProvider options,
     Compilation compilation,
-    ExternalIds externalIds)
+    ExternalIds externalIds,
+    GenericTag genericTag)
 {
     ConcurrentDictionary<SyntaxTree, Config> perTree = new();
     ConcurrentDictionary<(string? Namespaces, string? Assemblies, string? Suffix, string? Wrappers), Config> perValues = new();
@@ -48,6 +49,7 @@ sealed class Configs(
             SuffixInference.Parse(values.Suffix),
             wrappers,
             externalIds,
+            genericTag,
             compilation,
             new(() => StrongIdAnalyzer.IdMismatchAnalyzer.CollectKnownTags(compilation, suppression, wrappers, externalIds)));
     }

@@ -14,6 +14,7 @@ readonly struct Config(
     bool inferSuffixTags,
     WrapperTypes wrappers,
     ExternalIds externalIds,
+    GenericTag genericTag,
     Compilation compilation,
     Lazy<TagIndex> knownTags)
 {
@@ -24,6 +25,10 @@ readonly struct Config(
     // `[assembly: ExternalId(...)]` mappings for members the user does not own. Consulted
     // before every other source of tags; empty for most compilations.
     public ExternalIds ExternalIds { get; } = externalIds;
+
+    // Whether `[Id<X>]` would compile at a position, which decides how a message renders a
+    // tag. One for the compilation, with its answers kept, since every Config asks the same.
+    public GenericTag GenericTag { get; } = genericTag;
 
     // Opt-in wrapper-type recognition (`strongidanalyzer.infer_wrapper_ids`) with its
     // per-type cache. Disabled instances answer false to everything.

@@ -145,6 +145,7 @@ static class Rules
     // would re-read those names into tags that resolve the mismatch.
     public static void ReportMismatch(
         OperationAnalysisContext context,
+        GenericTag genericTag,
         Location location,
         ISymbol? sourceSymbol,
         ISymbol? sourceFixSite,
@@ -171,12 +172,12 @@ static class Rules
             messageArgs:
             [
                 Describe(sourceSymbol),
-                DisplayAttribute(source.Tags, context.Compilation, location),
+                DisplayAttribute(source.Tags, genericTag, location),
                 relation,
                 Describe(targetSymbol),
-                DisplayAttribute(target.Tags, context.Compilation, location),
-                MismatchFix(context.Compilation, location, sourceSymbol, sourceFixSite, source, targetSymbol, targetFixSite, target) +
-                SuffixHint(context.Compilation, location, suffixRetags)
+                DisplayAttribute(target.Tags, genericTag, location),
+                MismatchFix(genericTag, location, sourceSymbol, sourceFixSite, source, targetSymbol, targetFixSite, target) +
+                SuffixHint(genericTag, location, suffixRetags)
             ]));
 
     // `templateCustomerId` reads as "TemplateCustomer" under the whole-name rule, so a
@@ -184,7 +185,7 @@ static class Rules
     // target to "TemplateCustomer") is the wrong advice. Nothing else in the message
     // points at the option that was built for exactly this naming shape.
     static string SuffixHint(
-        Compilation compilation,
+        GenericTag genericTag,
         Location location,
         ImmutableArray<(ISymbol Symbol, string Tag)> retags)
     {
@@ -193,7 +194,7 @@ static class Rules
             return "";
         }
 
-        var inferred = string.Join(" and ", retags.Select(_ => $"{DisplayAttribute([_.Tag], compilation, location)} from '{_.Symbol.Name}'"));
+        var inferred = string.Join(" and ", retags.Select(_ => $"{DisplayAttribute([_.Tag], genericTag, location)} from '{_.Symbol.Name}'"));
         return $". Alternatively, set strongidanalyzer.infer_suffix_ids = true in .editorconfig, which infers {inferred}";
     }
 
@@ -203,7 +204,7 @@ static class Rules
     // the other side's *first* tag (see FixAttribute), while "pass a value tagged"
     // shows the target's whole set because any tag in it satisfies the target.
     static string MismatchFix(
-        Compilation compilation,
+        GenericTag genericTag,
         Location location,
         ISymbol? sourceSymbol,
         ISymbol? sourceFixSite,
@@ -214,15 +215,15 @@ static class Rules
     {
         if (targetFixSite.IsEditable())
         {
-            return $"Fix: apply {FixAttribute(source, compilation, targetFixSite)} to {Describe(targetSymbol)}{Site(location, targetFixSite)}, or pass a value tagged {DisplayAttribute(target.Tags, compilation, location)}";
+            return $"Fix: apply {FixAttribute(source, genericTag, targetFixSite)} to {Describe(targetSymbol)}{Site(location, targetFixSite)}, or pass a value tagged {DisplayAttribute(target.Tags, genericTag, location)}";
         }
 
         if (sourceFixSite.IsEditable())
         {
-            return $"Fix: apply {FixAttribute(target, compilation, sourceFixSite)} to {Describe(sourceSymbol)}{Site(location, sourceFixSite)}, or pass a value tagged {DisplayAttribute(target.Tags, compilation, location)}";
+            return $"Fix: apply {FixAttribute(target, genericTag, sourceFixSite)} to {Describe(sourceSymbol)}{Site(location, sourceFixSite)}, or pass a value tagged {DisplayAttribute(target.Tags, genericTag, location)}";
         }
 
-        return $"Fix: pass a value tagged {DisplayAttribute(target.Tags, compilation, location)}";
+        return $"Fix: pass a value tagged {DisplayAttribute(target.Tags, genericTag, location)}";
     }
 
     // SIA002. `fixTarget` is the untagged side's declaration — the codefix adds an [Id]
@@ -230,13 +231,14 @@ static class Rules
     // named in the message.
     public static void ReportMissingSource(
         OperationAnalysisContext context,
+        GenericTag genericTag,
         Location location,
         ISymbol fixTarget,
         ISymbol? taggedSymbol,
         IdInfo info,
         string relation = "flows to") =>
         context.ReportDiagnostic(CreateFixable(
-            context.Compilation,
+            genericTag,
             missingSourceId,
             location,
             fixTarget,
@@ -247,7 +249,7 @@ static class Rules
                 relation,
                 Describe(taggedSymbol),
                 displayTags,
-                FixAttribute(fixTags, context.Compilation, fixTarget),
+                FixAttribute(fixTags, genericTag, fixTarget),
                 Site(location, fixTarget)
             ]));
 
@@ -255,12 +257,13 @@ static class Rules
     // `info` the tagged source's info.
     public static void ReportDropped(
         OperationAnalysisContext context,
+        GenericTag genericTag,
         Location location,
         ISymbol? taggedSymbol,
         IdInfo info,
         ISymbol fixTarget) =>
         context.ReportDiagnostic(CreateFixable(
-            context.Compilation,
+            genericTag,
             droppedId,
             location,
             fixTarget,
@@ -271,7 +274,7 @@ static class Rules
                 displayTags,
                 "flows to",
                 Describe(fixTarget),
-                FixAttribute(fixTags, context.Compilation, fixTarget),
+                FixAttribute(fixTags, genericTag, fixTarget),
                 Site(location, fixTarget)
             ]));
 
@@ -330,13 +333,14 @@ static class Rules
     // [UnionId("X")] to [Id("X")] without re-parsing the attribute.
     public static void ReportSingletonUnion(
         SymbolAnalysisContext context,
+        GenericTag genericTag,
         Location location,
         string singleValue) =>
         context.ReportDiagnostic(Diagnostic.Create(
             singletonUnion,
             location,
             properties: ImmutableDictionary<string, string?>.Empty.Add(ValueKey, singleValue),
-            messageArgs: [singleValue, Describe(context.Symbol), FixAttribute([singleValue], context.Compilation, context.Symbol)]));
+            messageArgs: [singleValue, Describe(context.Symbol), FixAttribute([singleValue], genericTag, context.Symbol)]));
 
     // SIA009. On the attribute itself; the fixer rewrites it in place to the generic form.
     public static void ReportStringTagNamesType(
@@ -407,7 +411,7 @@ static class Rules
     // Shared shape for SIA002/SIA003: the diagnostic carries the tags to apply plus the
     // declaration to apply them to.
     static Diagnostic CreateFixable(
-        Compilation compilation,
+        GenericTag genericTag,
         DiagnosticDescriptor rule,
         Location location,
         ISymbol? fixTarget,
@@ -432,7 +436,7 @@ static class Rules
             location,
             additionalLocations: GetAdditionalLocations(fixTarget),
             properties: ImmutableDictionary<string, string?>.Empty.Add(ValueKey, joined),
-            messageArgs: messageArgs(fixTags, DisplayAttribute(info.Tags, compilation, location)));
+            messageArgs: messageArgs(fixTags, DisplayAttribute(info.Tags, genericTag, location)));
     }
 
     // SIA001's fixer applies a single tag — source.FirstValue onto the target,
@@ -440,21 +444,21 @@ static class Rules
     // through a derived receiver, a [UnionId]) is reduced to its first tag here. That
     // keeps the Fix clause and the IDE action title in agreement; rendering the full
     // set as [UnionId(...)] would promise an attribute the fixer never writes.
-    static string FixAttribute(IdInfo info, Compilation compilation, ISymbol? fixSite) =>
-        FixAttribute(info.Tags.IsDefaultOrEmpty ? info.Tags : [info.Tags[0]], compilation, fixSite);
+    static string FixAttribute(IdInfo info, GenericTag genericTag, ISymbol? fixSite) =>
+        FixAttribute(info.Tags.IsDefaultOrEmpty ? info.Tags : [info.Tags[0]], genericTag, fixSite);
 
     // The attribute a Fix clause tells the reader to write. The generic form when every
     // tag names a type that `[Id<X>]` could reference at the fix site — the same test the
     // fixer makes, so the message and the lightbulb agree — otherwise the string form.
     // Anything else would steer the reader straight into SIA009.
-    static string FixAttribute(ImmutableArray<string> tags, Compilation compilation, ISymbol? fixSite) =>
-        RenderAttribute(tags, _ => GenericTag.Compiles(compilation, fixSite, _));
+    static string FixAttribute(ImmutableArray<string> tags, GenericTag genericTag, ISymbol? fixSite) =>
+        RenderAttribute(tags, _ => genericTag.Compiles(fixSite, _));
 
     // What a side currently carries (`is [Id<Customer>]`, `pass a value tagged ...`),
     // rendered the way the reader would write it at the diagnostic's position. A tag
     // with no type in scope there keeps the string form.
-    static string DisplayAttribute(ImmutableArray<string> tags, Compilation compilation, Location location) =>
-        RenderAttribute(tags, _ => GenericTag.Compiles(compilation, location, _));
+    static string DisplayAttribute(ImmutableArray<string> tags, GenericTag genericTag, Location location) =>
+        RenderAttribute(tags, _ => genericTag.Compiles(location, _));
 
     static string RenderAttribute(ImmutableArray<string> tags, Func<string, bool> compiles)
     {

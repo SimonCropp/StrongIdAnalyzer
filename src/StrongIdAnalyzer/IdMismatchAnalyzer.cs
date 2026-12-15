@@ -22,10 +22,12 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
             // .editorconfig options are per tree, so each action takes the Config for the
             // tree it is analysing (see Configs).
             var externalIds = ExternalIds.Read(start.Compilation);
+            var genericTag = new GenericTag(start.Compilation);
             var configs = new Configs(
                 start.Options.AnalyzerConfigOptionsProvider,
                 start.Compilation,
-                externalIds);
+                externalIds,
+                genericTag);
 
             start.RegisterOperationAction(
                 _ => AnalyzeArgument(_, configs.For(_.Operation.Syntax.SyntaxTree)),
@@ -65,7 +67,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
                 SymbolKind.Parameter);
 
             start.RegisterSymbolAction(
-                AnalyzeSingletonUnion,
+                _ => AnalyzeSingletonUnion(_, genericTag),
                 SymbolKind.Property,
                 SymbolKind.Field,
                 SymbolKind.Parameter,
@@ -79,7 +81,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
                 SymbolKind.Method);
 
             start.RegisterSyntaxNodeAction(
-                AnalyzeStringTagNamingType,
+                _ => AnalyzeStringTagNamingType(_, genericTag),
                 SyntaxKind.Attribute);
 
             start.RegisterCompilationEndAction(end =>
@@ -190,7 +192,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
     // SIA010 is the same for `[UnionId("Customer", "Order")]` → `[UnionId<Customer, Order>]`:
     // every option has to name such a type, and there must be 2–5 of them, because those are
     // the generic arities emitted. A single option is SIA006's to report.
-    static void AnalyzeStringTagNamingType(SyntaxNodeAnalysisContext context)
+    static void AnalyzeStringTagNamingType(SyntaxNodeAnalysisContext context, GenericTag genericTag)
     {
         var attribute = (AttributeSyntax) context.Node;
         if (attribute.Name is GenericNameSyntax or QualifiedNameSyntax {Right: GenericNameSyntax} ||
@@ -216,7 +218,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         {
             if (arguments.Arguments.Count != 1 ||
                 model.GetConstantValue(arguments.Arguments[0].Expression, cancel).Value is not string {Length: > 0} value ||
-                !GenericTag.Compiles(model, attribute.SpanStart, value))
+                !genericTag.Compiles(model, attribute.SpanStart, value))
             {
                 return;
             }
@@ -235,7 +237,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         foreach (var argument in arguments.Arguments)
         {
             if (model.GetConstantValue(argument.Expression, cancel).Value is not string {Length: > 0} value ||
-                !GenericTag.Compiles(model, attribute.SpanStart, value))
+                !genericTag.Compiles(model, attribute.SpanStart, value))
             {
                 return;
             }
@@ -273,20 +275,20 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
         return model.GetDeclaredSymbol(owner, cancel);
     }
 
-    static void AnalyzeSingletonUnion(SymbolAnalysisContext context)
+    static void AnalyzeSingletonUnion(SymbolAnalysisContext context, GenericTag genericTag)
     {
-        CheckSingletonUnion(context, context.Symbol.GetAttributes());
+        CheckSingletonUnion(context, context.Symbol.GetAttributes(), genericTag);
 
         // `[return: UnionId("Order")]` is the same redundancy as the one on a property,
         // and carries the same fix — it just lives on a different attribute list, the
         // one AnalyzeEmptyTag already reads.
         if (context.Symbol is IMethodSymbol method)
         {
-            CheckSingletonUnion(context, method.GetReturnTypeAttributes());
+            CheckSingletonUnion(context, method.GetReturnTypeAttributes(), genericTag);
         }
     }
 
-    static void CheckSingletonUnion(SymbolAnalysisContext context, ImmutableArray<AttributeData> attributes)
+    static void CheckSingletonUnion(SymbolAnalysisContext context, ImmutableArray<AttributeData> attributes, GenericTag genericTag)
     {
         foreach (var attribute in attributes)
         {
@@ -311,7 +313,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            Rules.ReportSingletonUnion(context, reference.ToLocation(), options[0]);
+            Rules.ReportSingletonUnion(context, genericTag, reference.ToLocation(), options[0]);
             return;
         }
     }
@@ -1041,6 +1043,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
             // needs both declarations and both tags available.
             Rules.ReportMismatch(
                 context,
+                config.GenericTag,
                 operation.Syntax.GetLocation(),
                 leftSymbol,
                 FixSite(leftSymbol, leftInfo, config),
@@ -1106,6 +1109,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
         Rules.ReportMissingSource(
             context,
+            config.GenericTag,
             untaggedOperand.Syntax.GetLocation(),
             untaggedSymbol,
             taggedSymbol,
@@ -3127,6 +3131,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
                 // source (when user-owned; library refs are reported as null sentinel).
                 Rules.ReportMismatch(
                     context,
+                    config.GenericTag,
                     location,
                     sourceSymbol,
                     FixSite(sourceSymbol, source, config),
@@ -3187,7 +3192,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
             // Fix site is the source symbol's declaration (add Id matching target). The
             // codefix splits the pipe-delimited tags and offers one fix per option plus a
             // combined [UnionId(...)] when the target is multi-tag.
-            Rules.ReportMissingSource(context, location, sourceSymbol, targetSymbol, target);
+            Rules.ReportMissingSource(context, config.GenericTag, location, sourceSymbol, targetSymbol, target);
             return;
         }
 
@@ -3201,7 +3206,7 @@ public class IdMismatchAnalyzer : DiagnosticAnalyzer
 
             // Fix site is the target symbol's declaration (add Id matching source).
             // IsInertTarget has already turned away the targets that cannot take one.
-            Rules.ReportDropped(context, location, sourceSymbol, source, targetSymbol);
+            Rules.ReportDropped(context, config.GenericTag, location, sourceSymbol, source, targetSymbol);
         }
     }
 
