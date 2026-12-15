@@ -65,6 +65,16 @@ public class MethodBodyBenchmarks
         }
     }
 
+    // See CrossAssemblyAnalyzerBenchmarks.Cleanup.
+    [GlobalCleanup]
+    public void Cleanup()
+    {
+        compilation = null!;
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+    }
+
     // A clone, because the compilation caches its diagnostics after Setup's call and
     // would otherwise measure a lookup. WithAnalyzers binds a fresh copy too, so the
     // difference between the two is what the analyzer adds.
