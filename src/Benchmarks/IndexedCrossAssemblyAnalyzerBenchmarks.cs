@@ -16,7 +16,7 @@ public class IndexedCrossAssemblyAnalyzerBenchmarks
     [GlobalSetup]
     public void Setup()
     {
-        var tpaReferences = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+        var tpaReferences = ((string) AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator)
             .Where(_ => _.Length > 0)
             .Select(MetadataReference (_) => MetadataReference.CreateFromFile(_))
@@ -79,9 +79,20 @@ public class IndexedCrossAssemblyAnalyzerBenchmarks
         analyzers = [new IdMismatchAnalyzer()];
     }
 
+    // See CrossAssemblyAnalyzerBenchmarks.Cleanup.
+    [GlobalCleanup]
+    public void Cleanup()
+    {
+        compilation = null!;
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+    }
+
+    // A clone, for the reason given in CrossAssemblyAnalyzerBenchmarks.
     [Benchmark(Baseline = true)]
     public int CompileOnly() =>
-        compilation.GetDiagnostics().Length;
+        compilation.Clone().GetDiagnostics().Length;
 
     [Benchmark]
     public int Analyze() =>
@@ -91,5 +102,4 @@ public class IndexedCrossAssemblyAnalyzerBenchmarks
             .GetAwaiter()
             .GetResult()
             .Length;
-
 }

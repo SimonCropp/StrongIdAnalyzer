@@ -9,6 +9,7 @@
 // prefix match. Namespace patterns match the symbol's containing-namespace chain; assembly
 // patterns match the containing assembly's simple name split on `.`, so `Microsoft.Graph*`
 // covers `Microsoft.Graph` and `Microsoft.Graph.Core` without covering `Microsoft.Graphics`.
+
 sealed class Suppression(ImmutableArray<NamePattern> namespaces, ImmutableArray<NamePattern> assemblies)
 {
     public const string NamespacesKey = "strongidanalyzer.suppressed_namespaces";
@@ -18,10 +19,10 @@ sealed class Suppression(ImmutableArray<NamePattern> namespaces, ImmutableArray<
     // when a tagged id flows into BCL / framework APIs (e.g. logging, serialization,
     // dependency injection, Entity Framework). Users can override via .editorconfig.
     static ImmutableArray<NamePattern> defaultNamespaces =
-        [
-            new(["System"], true),
-            new(["Microsoft"], true)
-        ];
+    [
+        new(["System"], true),
+        new(["Microsoft"], true)
+    ];
 
     static Suppression @default = new(defaultNamespaces, []);
 
@@ -68,7 +69,7 @@ sealed class Suppression(ImmutableArray<NamePattern> namespaces, ImmutableArray<
 
             ImmutableArray<string> segments = prefix.Length == 0
                 ? []
-                : [..prefix.Split('.')];
+                : [.. prefix.Split('.')];
             builder.Add(new(segments, isWildcard));
         }
 
@@ -76,32 +77,48 @@ sealed class Suppression(ImmutableArray<NamePattern> namespaces, ImmutableArray<
     }
 
     public bool IsSuppressed(ISymbol symbol) =>
-        IsNamespaceSuppressed(symbol) ||
-        IsAssemblySuppressed(symbol);
+        MatchesNamespace(symbol.ContainingNamespace, wildcardOnly: false) ||
+        IsAssemblySuppressed(symbol.ContainingAssembly);
 
-    // Matches the symbol's namespace against the pre-parsed patterns by walking the
-    // namespace chain segment-wise — no ToDisplayString, no string concatenation.
-    bool IsNamespaceSuppressed(ISymbol symbol)
+    // True when every type in `ns`, in the namespaces below it and nested in either is
+    // suppressed, so a walk over all types can skip the subtree without opening it. A
+    // wildcard pattern that covers `ns` covers everything below it too. An exact pattern
+    // does not count: it suppresses the types directly in its namespace, not the ones in
+    // a child. A namespace of one assembly takes that assembly's verdict; one merged
+    // across the compilation's assemblies has no single assembly to ask.
+    public bool SuppressesAllUnder(INamespaceSymbol ns) =>
+        MatchesNamespace(ns, wildcardOnly: true) ||
+        (ns.NamespaceKind != NamespaceKind.Compilation &&
+         IsAssemblySuppressed(ns.ContainingAssembly));
+
+    // Matches a namespace against the pre-parsed patterns by walking its chain
+    // segment-wise — no ToDisplayString, no string concatenation. For a symbol, `ns` is
+    // its containing namespace.
+    bool MatchesNamespace(INamespaceSymbol? ns, bool wildcardOnly)
     {
         if (namespaces.IsEmpty)
         {
             return false;
         }
 
-        var ns = symbol.ContainingNamespace;
         if (ns is null || ns.IsGlobalNamespace)
         {
             return false;
         }
 
         var depth = 0;
-        for (var walker = ns; walker is { IsGlobalNamespace: false }; walker = walker.ContainingNamespace)
+        for (var walker = ns; walker is {IsGlobalNamespace: false}; walker = walker.ContainingNamespace)
         {
             depth++;
         }
 
         foreach (var pattern in namespaces)
         {
+            if (wildcardOnly && !pattern.IsWildcard)
+            {
+                continue;
+            }
+
             var segments = pattern.Segments;
             var segmentCount = segments.Length;
 
@@ -150,15 +167,10 @@ sealed class Suppression(ImmutableArray<NamePattern> namespaces, ImmutableArray<
         return false;
     }
 
-    bool IsAssemblySuppressed(ISymbol symbol)
+    bool IsAssemblySuppressed(IAssemblySymbol? assembly)
     {
-        if (assemblies.IsEmpty)
-        {
-            return false;
-        }
-
-        var assembly = symbol.ContainingAssembly;
-        if (assembly is null)
+        if (assemblies.IsEmpty ||
+            assembly is null)
         {
             return false;
         }

@@ -491,6 +491,109 @@ public class SuppressionTests
         await Assert.That(diagnostics).IsEmpty();
     }
 
+    // The widening map skips a namespace a wildcard pattern covers without opening it. An
+    // exact pattern covers only the types directly in its namespace, so the walk still has
+    // to open that namespace for the ones below it: `Shop.Domain` widens under `Shop` and
+    // stops widening under `Shop*`.
+    [Test]
+    public async Task Widening_ExactNamespacePattern_KeepsChildNamespaces()
+    {
+        var source =
+            """
+            using System;
+
+            namespace Shop.Domain
+            {
+                public class Entity
+                {
+                    public Guid Key { get; set; }
+                }
+
+                public class Invoice : Entity
+                {
+                }
+            }
+
+            public class Holder
+            {
+                [Id("Invoice")]
+                public Guid Source { get; set; }
+
+                public void Use() => TakeEntity(Source);
+
+                static void TakeEntity([Id("Entity")] Guid value) { }
+            }
+            """;
+
+        var exact = await Analyze(
+            library: "public class Unused { }",
+            source,
+            new Dictionary<string, string>
+            {
+                ["strongidanalyzer.suppressed_namespaces"] = "System*,Microsoft*,Shop"
+            });
+        await Assert.That(exact).IsEmpty();
+
+        var wildcard = await Analyze(
+            library: "public class Unused { }",
+            source,
+            new Dictionary<string, string>
+            {
+                ["strongidanalyzer.suppressed_namespaces"] = "System*,Microsoft*,Shop*"
+            });
+        await Assert.That(wildcard.Select(_ => _.Id)).IsEquivalentTo(["SIA001"]);
+    }
+
+    // The widening map skips a suppressed assembly without opening it. Ancestors declared
+    // in a referenced domain assembly widen until that assembly is suppressed.
+    [Test]
+    public async Task Widening_IgnoresSuppressedAssemblies()
+    {
+        var library =
+            """
+            using System;
+
+            namespace Shop
+            {
+                public class Entity
+                {
+                    public Guid Key { get; set; }
+                }
+
+                public class Invoice : Entity
+                {
+                }
+            }
+            """;
+
+        var consumer =
+            """
+            using System;
+
+            public class Holder
+            {
+                [Id("Invoice")]
+                public Guid Source { get; set; }
+
+                public void Use() => TakeEntity(Source);
+
+                static void TakeEntity([Id("Entity")] Guid value) { }
+            }
+            """;
+
+        var widened = await Analyze(library, consumer);
+        await Assert.That(widened).IsEmpty();
+
+        var suppressed = await Analyze(
+            library,
+            consumer,
+            new Dictionary<string, string>
+            {
+                ["strongidanalyzer.suppressed_assemblies"] = "Messages"
+            });
+        await Assert.That(suppressed.Select(_ => _.Id)).IsEquivalentTo(["SIA001"]);
+    }
+
     // `Ext.*` is how everyone writes it. Splitting on `.` left an empty trailing segment
     // that no namespace chain can match, so the list quietly covered nothing.
     [Test]

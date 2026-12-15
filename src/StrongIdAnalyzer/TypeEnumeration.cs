@@ -1,6 +1,7 @@
 // Compilation-wide type traversal. Used to resolve ancestor tag widening — we need
 // every type in the source assembly *and* every referenced assembly that matches a
 // given simple name, then walk its base chain / interface list.
+
 static class TypeEnumeration
 {
     // Simple name → the types that carry it, across the source assembly and every
@@ -38,7 +39,7 @@ static class TypeEnumeration
 
         void Add(INamespaceSymbol ns)
         {
-            foreach (var type in EnumerateAll(ns))
+            foreach (var type in EnumerateAll(ns, suppression))
             {
                 if (type.Name.Length == 0 ||
                     suppression.IsSuppressed(type))
@@ -74,6 +75,41 @@ static class TypeEnumeration
                     break;
                 case INamespaceSymbol child:
                     foreach (var type in EnumerateAll(child))
+                    {
+                        yield return type;
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    // EnumerateAll without the subtrees `suppression` covers whole, which are skipped
+    // unopened. With the default `System*,Microsoft*` that is nearly every type in the
+    // framework: enumerating them only to drop each one cost about 4 ms and 4 MB in every
+    // compilation that widened a tag. Types the patterns cover only in part still come
+    // through, so callers keep their own per-type check.
+    public static IEnumerable<INamedTypeSymbol> EnumerateAll(INamespaceSymbol ns, Suppression suppression)
+    {
+        if (suppression.SuppressesAllUnder(ns))
+        {
+            yield break;
+        }
+
+        foreach (var member in ns.GetMembers())
+        {
+            switch (member)
+            {
+                case INamedTypeSymbol type:
+                    yield return type;
+                    foreach (var nested in EnumerateNested(type))
+                    {
+                        yield return nested;
+                    }
+
+                    break;
+                case INamespaceSymbol child:
+                    foreach (var type in EnumerateAll(child, suppression))
                     {
                         yield return type;
                     }
